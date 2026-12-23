@@ -5,8 +5,8 @@ edition = "2021"
 readme = "README.md"
 description = "Legacy Indic and Indological font converters (Devanagari, Tamil, Telugu, IAST/LaTeX, OpenType visual reordering), generated from TOML tables."
 license = "MIT"
-repository = "https://github.com/indic-transliteration/sanscript.rust"
-homepage = "https://github.com/indic-transliteration/sanscript.rust"
+repository = "https://github.com/indic-transliteration/font_converter"
+homepage = "https://github.com/indic-transliteration/font_converter"
 
 [dependencies]
 unicode-normalization = "0.1"
