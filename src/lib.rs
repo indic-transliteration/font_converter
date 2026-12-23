@@ -9,6 +9,7 @@ pub mod dv_tt;
 pub mod iast_legacy;
 pub mod krutidev;
 pub mod opentype_devanagari;
+pub mod rtf;
 pub mod sanskrit99;
 pub mod shree_dev7;
 pub mod shusha;
@@ -25,10 +26,11 @@ pub use aps_dv::{decode_aps_dv, APS_DV_FONT_FAMILIES};
 pub use chanakya::{decode_chanakya, CHANAKYA_CHAR_MAP, CHANAKYA_FONT_FAMILIES};
 pub use common::{
     apply_ordered_replacements, cleanup_devanagari_sentinels, compose_devanagari_vowels,
-    matches_font_family, reorder_devanagari_repha, reorder_devanagari_short_i, SENTINEL_DOLLAR_STEM,
-    SENTINEL_I, SENTINEL_I_ANUSVARA, SENTINEL_I_REPHA, SENTINEL_I_REPHA_ANUSVARA,
-    SENTINEL_OT_REPH, SENTINEL_OT_VATTU, SENTINEL_REPHA, SENTINEL_REPHA_ANUSVARA,
-    SENTINEL_TAM_AI, SENTINEL_TAM_E, SENTINEL_TAM_EE,
+    decode_adobe_uni_glyph_name, decode_known_font_text, matches_font_family, parse_glyph_id_name,
+    reorder_devanagari_repha, reorder_devanagari_short_i, strip_glyph_variant_suffix,
+    SENTINEL_DOLLAR_STEM, SENTINEL_I, SENTINEL_I_ANUSVARA, SENTINEL_I_REPHA,
+    SENTINEL_I_REPHA_ANUSVARA, SENTINEL_OT_REPH, SENTINEL_OT_VATTU, SENTINEL_REPHA,
+    SENTINEL_REPHA_ANUSVARA, SENTINEL_TAM_AI, SENTINEL_TAM_E, SENTINEL_TAM_EE,
 };
 pub use dv_tt::{
     decode_deva_supplemental, decode_dv_tt, decode_sd_tt, DEVA_SUPPLEMENTAL_CHAR_MAP,
@@ -43,8 +45,13 @@ pub use iast_legacy::{
 };
 pub use krutidev::{kru2uni, KRUTIDEV_FONT_FAMILIES};
 pub use opentype_devanagari::{
-    decode_arial_unicode_devanagari, decode_devanagari_visual, find_system_font,
-    normalize_font_family, strip_subset_prefix, ARIAL_UNICODE_DEVANAGARI_GLYPH_MAP,
+    build_opentype_devanagari_gid_map, build_opentype_devanagari_pua_map,
+    build_opentype_devanagari_sig_map, decode_arial_unicode_devanagari, decode_devanagari_visual,
+    find_system_font, glyph_outline_signature, normalize_font_family, strip_subset_prefix,
+    ARIAL_UNICODE_DEVANAGARI_GLYPH_MAP,
+};
+pub use rtf::{
+    decode_rtf, RtfDecodeOptions, FONT_ENC_DIFF_TRUE_UNI_OFFSET, TJ_STRING_CHAR_VAL_OFFSET,
 };
 pub use sanskrit99::{
     decode_sanskrit99, SANSKRIT98_FONT_FAMILIES, SANSKRIT99_CHAR_MAP, SANSKRIT99_FONT_FAMILIES,
@@ -133,5 +140,38 @@ mod tests {
         assert_eq!(decode_shree_tam_tamil("ö£õ¸ÍhUP® Az¯õ¯® ‚ ƒ † ‡†ú"), "பொருளடக்கம் அத்யாயம் ஶீ ஶ் ஶ ஶிஶு");
         assert_eq!(reorder_tamil_visual("ெபாிதும்"), "பெரிதும்");
         assert_eq!(decode_shree_dev7("bÈz> JÉ>o BÝâboÄOm BÝâbwEÄOm èhñd mÖþø nT‹>Zo", false), "लड्डू गड्ढे इन्फ्लेञ्जा इन्फ्लुएञ्जा ह्रस्व ाद्गुह्य पढ़ने");
+
+        // Glyph name & GID helpers (xpdf /Differences fixes)
+        assert_eq!(strip_glyph_variant_suffix("G46._"), "G46");
+        assert_eq!(parse_glyph_id_name("/g3"), Some(3));
+        assert_eq!(parse_glyph_id_name("/G46._"), Some(46));
+        assert_eq!(parse_glyph_id_name("space"), None);
+        assert_eq!(decode_adobe_uni_glyph_name("uni0938.ss01").as_deref(), Some("स"));
+        assert_eq!(decode_adobe_uni_glyph_name("u0964").as_deref(), Some("।"));
+        assert_eq!(decode_adobe_uni_glyph_name("uni0930094D").as_deref(), Some("\u{e000}"));
+
+        // Unified dispatcher & multi-font RTF decoder (pdftortf output)
+        assert_eq!(decode_known_font_text("ABCDEF+KrutiDev010", "egkfuns'kky;", 0).as_deref(), Some("महानिदेशालय"));
+        let sample_rtf = concat!(
+            "{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0{\\fonttbl\n",
+            "{\\f1\\fmodern\\fcharset1 ABCDEF+DV-TTSurekh;}\n",
+            "{\\f2\\fmodern\\fcharset1 ABCDEF+TAM-Latha;}\n",
+            "}\n\\par \\fs24\\uc1",
+            "\\f1\\b0\\i0\\fs24 |ÉºiÉÉ´ÉxÉÉ ",
+            "\\f2\\b0\\i0\\fs24 ÓýÛ¨Ã\\par }"
+        );
+        let decoded_rtf = decode_rtf(sample_rtf, &RtfDecodeOptions::default());
+        assert!(decoded_rtf.contains("प्रस्तावना "), "got: {decoded_rtf:?}");
+        assert!(decoded_rtf.contains("முன்னுரை"), "got: {decoded_rtf:?}");
+
+        // Pure-Rust OpenType GSUB inversion (if a Devanagari system font is installed)
+        if let Some(fpath) = find_system_font("Sanskrit2003", &[]).or_else(|| find_system_font("Lohit-Devanagari", &[])) {
+            if let Ok(bytes) = std::fs::read(&fpath) {
+                let gid_map = build_opentype_devanagari_gid_map(&bytes, None);
+                assert!(!gid_map.is_empty());
+                let sig_map = build_opentype_devanagari_sig_map(&bytes);
+                assert!(sig_map.values().any(|v| v.contains('\u{0915}')));
+            }
+        }
     }
 }
